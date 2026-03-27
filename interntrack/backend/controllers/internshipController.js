@@ -361,8 +361,15 @@ const getMentorInternships = async (req, res) => {
     const params = [req.user.id];
 
     if (status) {
-      query += ' AND i.status = ?';
-      params.push(status);
+      // Backward/flow-compatible mapping for approved filters.
+      if (status === 'mentor_approved') {
+        query += " AND i.status IN ('mentor_approved', 'admin_approved', 'approved')";
+      } else if (status === 'admin_approved') {
+        query += " AND i.status IN ('admin_approved', 'approved')";
+      } else {
+        query += ' AND i.status = ?';
+        params.push(status);
+      }
     }
 
     query += ' ORDER BY i.submittedAt DESC';

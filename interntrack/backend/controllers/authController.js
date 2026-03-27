@@ -297,11 +297,16 @@ const getMe = async (req, res) => {
 const forgotPassword = async (req, res) => {
   try {
     const { email } = req.body;
+    const isDevLike = process.env.NODE_ENV !== 'production';
     const [rows] = await pool.execute('SELECT id, name FROM users WHERE email = ?', [email]);
 
     // Always return success to prevent email enumeration
     if (!rows.length) {
-      return res.status(200).json({ success: true, message: 'If this email exists, a reset link has been sent.' });
+      return res.status(200).json({
+        success: true,
+        message: 'If this email exists, a reset link has been sent.',
+        ...(isDevLike ? { dev: { note: 'No user found for this email.' } } : {}),
+      });
     }
 
     const user = rows[0];
@@ -313,10 +318,32 @@ const forgotPassword = async (req, res) => {
       [resetToken, resetTokenExpiry, user.id]
     );
 
-    const resetUrl = `${process.env.FRONTEND_URL}/reset-password?token=${resetToken}`;
-    await sendEmail(email, emailTemplates.resetPassword(user.name, resetUrl));
+    const configuredFrontend = (process.env.FRONTEND_URL || '').trim();
+    const requestOrigin = (req.get('origin') || '').trim();
+    const requestHost = (req.get('host') || '').trim();
+    const requestProtocol = req.protocol || 'http';
 
-    return res.status(200).json({ success: true, message: 'If this email exists, a reset link has been sent.' });
+    const frontendBaseUrl = configuredFrontend
+      || requestOrigin
+      || (requestHost ? `${requestProtocol}://${requestHost}` : 'http://localhost:5173');
+
+    const normalizedFrontendBase = frontendBaseUrl.replace(/\/$/, '');
+    const resetUrl = `${normalizedFrontendBase}/reset-password?token=${encodeURIComponent(resetToken)}`;
+    const emailSent = await sendEmail(email, emailTemplates.resetPassword(user.name, resetUrl));
+
+    return res.status(200).json({
+      success: true,
+      message: 'If this email exists, a reset link has been sent.',
+      ...(isDevLike
+        ? {
+            dev: {
+              resetUrl,
+              token: resetToken,
+              emailSent,
+            },
+          }
+        : {}),
+    });
   } catch (error) {
     console.error('Forgot password error:', error);
     return res.status(500).json({ success: false, message: 'Failed to process request.' });
@@ -327,20 +354,31 @@ const forgotPassword = async (req, res) => {
 const resetPassword = async (req, res) => {
   try {
     const { token, password } = req.body;
+    const normalizedToken = token ? decodeURIComponent(String(token)).trim() : '';
+
+    if (!normalizedToken || !password) {
+      return res.status(400).json({ success: false, message: 'Reset token and new password are required.' });
+    }
 
     const [rows] = await pool.execute(
-      'SELECT id FROM users WHERE resetToken = ? AND resetTokenExpiry > NOW()',
-      [token]
+      'SELECT id, resetTokenExpiry FROM users WHERE resetToken = ? LIMIT 1',
+      [normalizedToken]
     );
 
     if (!rows.length) {
       return res.status(400).json({ success: false, message: 'Invalid or expired reset token.' });
     }
 
+    const user = rows[0];
+    const expiry = user.resetTokenExpiry ? new Date(user.resetTokenExpiry) : null;
+    if (!expiry || Number.isNaN(expiry.getTime()) || expiry.getTime() <= Date.now()) {
+      return res.status(400).json({ success: false, message: 'Invalid or expired reset token.' });
+    }
+
     const hashedPassword = await bcrypt.hash(password, 12);
     await pool.execute(
       'UPDATE users SET password = ?, resetToken = NULL, resetTokenExpiry = NULL WHERE id = ?',
-      [hashedPassword, rows[0].id]
+      [hashedPassword, user.id]
     );
 
     return res.status(200).json({ success: true, message: 'Password reset successful. You can now login.' });

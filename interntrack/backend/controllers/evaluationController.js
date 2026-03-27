@@ -181,15 +181,18 @@ const exportEvaluationsCsv = async (req, res) => {
   try {
     const [rows] = await pool.execute(
       `SELECT u.universityId, u.name, u.email, u.department,
-              ev.internalMarks, ev.externalMarks, ev.totalMarks, ev.grade,
+              i.companyName, i.internshipRole,
+              ev.internalMarks, ev.externalMarks,
+              COALESCE(ev.totalMarks, 0) AS sortTotalMarks, ev.totalMarks, ev.grade,
               ev.attendancePercent, ev.technicalSkills, ev.communication,
               ev.punctuality, ev.problemSolving, ev.overallRecommendation,
-              ev.mentorOverallFeedback, ev.finalizedAt,
-              i.companyName, i.internshipRole
-       FROM student_evaluations ev
-       JOIN users u ON u.id = ev.studentId
-       LEFT JOIN internships i ON i.id = ev.internshipId
-       ORDER BY ev.totalMarks DESC, u.name ASC`
+              ev.mentorOverallFeedback, ev.finalizedAt
+       FROM internships i
+       JOIN users u ON u.id = i.studentId AND u.role = 'student'
+       LEFT JOIN student_evaluations ev
+         ON ev.studentId = i.studentId AND ev.internshipId = i.id
+       WHERE i.status = 'admin_approved'
+       ORDER BY sortTotalMarks DESC, u.name ASC`
     );
 
     const header = [

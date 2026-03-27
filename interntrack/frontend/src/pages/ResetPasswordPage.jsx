@@ -15,6 +15,10 @@ export default function ResetPasswordPage() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (!token) {
+      toast.error('Invalid reset link. Please request a new one.');
+      return;
+    }
     if (form.password !== form.confirmPassword) {
       toast.error('Passwords do not match.');
       return;

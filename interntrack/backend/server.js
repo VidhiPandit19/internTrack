@@ -10,9 +10,19 @@ const fileRoutes = require('./routes/files');
 
 const app = express();
 
+const configuredOrigin = (process.env.FRONTEND_URL || '').trim();
+const allowedOrigins = configuredOrigin
+  ? [configuredOrigin]
+  : ['http://localhost:3000', 'http://localhost:5173'];
+
 // Middleware
 app.use(cors({
-  origin: process.env.FRONTEND_URL || 'http://localhost:3000',
+  origin: (origin, callback) => {
+    // Allow non-browser tools/postman and same-origin calls.
+    if (!origin) return callback(null, true);
+    if (allowedOrigins.includes(origin)) return callback(null, true);
+    return callback(new Error(`CORS blocked for origin: ${origin}`));
+  },
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH'],
   allowedHeaders: ['Content-Type', 'Authorization'],
